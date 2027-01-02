@@ -6,6 +6,7 @@ import type { Board, BoardSummary, ListedTask, Project, ProjectClient, Section, 
 import { boardDocument, boardLine, projectLine, sectionLine, taskLine, when } from './format.js';
 import type { Identity } from './identity.js';
 import { installBatch } from './batch/index.js';
+import { counted, repeated, said, type Words } from './words.js';
 
 export interface ToolContext {
   appUrl: string;
@@ -93,9 +94,12 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
     language: () => approver.lang,
   });
 
+  /** What a request says of its own, in the language of the user. What the agent is answered stays in English. */
+  const say = (words: Words, about?: string | number) => said(words, ctx.language, about);
+
   const as = async (): Promise<string> => {
     const id = await ctx.identify().catch(() => ({}) as Identity);
-    return id.email ? `${id.name ? `${id.name} · ` : ''}${id.email} (your account)` : 'your account';
+    return id.email ? say('{} (your account)', `${id.name ? `${id.name} · ` : ''}${id.email}`) : say('your account');
   };
 
   const boards = async (includeArchived = false): Promise<BoardSummary[]> => {
@@ -129,6 +133,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
     const all = await boards(true);
     return { name: b.project.name, boards: all.filter((x) => x.project.id === b.project.id).length };
   };
+  const projectLabel = (p: { name: string; boards: number }) => `${p.name} (${counted(p.boards, 'board', ctx.language)})`;
 
   /** An archived or trashed task: GET /boards/:id lists only the visible ones. */
   const hiddenTask = async (b: BoardSummary, ref: string): Promise<Task> => {
@@ -157,13 +162,13 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
     );
     const dropped = preview.droppedAssignees.map(({ name, email }) => (email ? person({ name, email }) : name || '?'));
     const created = preview.createdLabels;
-    const effects = [
-      dropped.length ? `assignees dropped: ${dropped.join(', ')}` : 'no assignee dropped',
-      created.length ? `labels created there: ${created.join(', ')}` : 'no label created',
+    const effects = (language: Language) => [
+      dropped.length ? said('assignees dropped: {}', language, dropped.join(', ')) : said('no assignee dropped', language),
+      created.length ? said('labels created there: {}', language, created.join(', ')) : said('no label created', language),
+      ...(from.project.id === to.project.id
+        ? []
+        : [said('other project ({}): people outside it lose their assignments, follows and reminders on the task', language, to.project.name)]),
     ];
-    if (from.project.id !== to.project.id) {
-      effects.push(`other project (${to.project.name}): people outside it lose their assignments, follows and reminders on the task`);
-    }
     return { from, to, task: t, body, effects, target: `${boardLabel(to)}${section ? ` · section ${section.name}` : ''}` };
   };
 
@@ -637,7 +642,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           details: [
             ['Name', a.name],
             ['Key prefix', keyPrefix],
-            ['Project', a.project ?? 'your personal project'],
+            ['Project', a.project ?? say('your personal project')],
           ],
         });
         const b = await api.request<BoardSummary>('POST', '/boards', { body: { name: a.name, keyPrefix, projectId } });
@@ -670,7 +675,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Name', a.name ? `${b.name} → ${a.name}` : undefined],
-            ['Layout', a.layout],
+            ['Layout', a.layout && say(a.layout)],
           ],
         });
         if (a.name) await api.request('PATCH', `/boards/${b.id}`, { body: { name: a.name } });
@@ -742,7 +747,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Section', a.name],
-            ['Category', category],
+            ['Category', say(category)],
           ],
         });
         const s = await api.request<Section>('POST', `/boards/${b.id}/sections`, { body: { name: a.name, category, afterId: a.after } });
@@ -777,7 +782,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Section', a.name ? `${section.name} → ${a.name}` : section.name],
-            ['Category', a.category],
+            ['Category', a.category && say(a.category)],
           ],
         });
         const body: Record<string, unknown> = {};
@@ -815,8 +820,8 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Section', `${section.name} (${count} task${count === 1 ? '' : 's'})`],
-            ['Its tasks go to', target ? target.name : 'no section (they stay on the board)'],
+            ['Section', `${section.name} (${counted(count, 'task', ctx.language)})`],
+            ['Its tasks go to', target ? target.name : say('no section (they stay on the board)')],
           ],
         });
         await api.request('DELETE', `/boards/${b.id}/sections/${section.id}`, { body: { tasksTo: target?.id ?? null } });
@@ -858,7 +863,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Title', a.title],
-            ['Section', bd.sections.find((s) => s.id === sectionId)?.name ?? (a.parent ? undefined : 'none')],
+            ['Section', bd.sections.find((s) => s.id === sectionId)?.name ?? (a.parent ? undefined : say('none'))],
             ['Subtask of', a.parent],
           ],
         });
@@ -910,9 +915,10 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         const b = await board(a.board);
         const { task: t } = await task(b, a.task);
         const body: Record<string, unknown> = {};
-        const changes: [string, string | undefined][] = [];
-        const show = (v: unknown) => (v === null ? 'cleared' : String(v));
-        if (a.title !== undefined) (body.title = a.title), changes.push(['Title', `${t.title} → ${a.title}`]);
+        // said twice: to the user who is asked, and to the agent
+        const changes: [label: Words, value: (language: Language) => string][] = [];
+        const show = (v: unknown) => (language: Language) => (v === null ? said('cleared', language) : String(v));
+        if (a.title !== undefined) (body.title = a.title), changes.push(['Title', show(`${t.title} → ${a.title}`)]);
         if (a.priority !== undefined) (body.priority = a.priority), changes.push(['Priority', show(a.priority)]);
         if (a.due_date !== undefined) (body.dueDate = a.due_date), changes.push(['Due date', show(a.due_date)]);
         if (a.due_time !== undefined) (body.dueTime = a.due_time), changes.push(['Due time', show(a.due_time)]);
@@ -924,12 +930,18 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         }
         if (a.recurrence !== undefined) {
           body.recurrence = a.recurrence === null ? null : { every: a.recurrence.every, unit: a.recurrence.unit, fromCompletion: a.recurrence.from_completion ?? false };
-          changes.push(['Repeats', show(a.recurrence === null ? null : `every ${a.recurrence.every} ${a.recurrence.unit}`)]);
+          const r = a.recurrence;
+          changes.push(['Repeats', r ? (language) => repeated(r.every, r.unit, language) : show(null)]);
         }
         if (!changes.length) throw new Error('Nothing to change.');
-        await approver.confirm({ action: 'Update a task', as: await as(), board: boardLabel(b), details: [['Task', `${t.key}: ${t.title}`], ...changes] });
+        await approver.confirm({
+          action: 'Update a task',
+          as: await as(),
+          board: boardLabel(b),
+          details: [['Task', `${t.key}: ${t.title}`], ...changes.map(([label, value]): [Words, string] => [label, value(ctx.language)])],
+        });
         await api.request('PATCH', `/boards/${b.id}/tasks/${t.id}`, { body });
-        return ok(`${t.key} updated: ${changes.map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}.`);
+        return ok(`${t.key} updated: ${changes.map(([label, value]) => `${label.toLowerCase()} ${value('en')}`).join(', ')}.`);
       } catch (e) {
         return refusal(e, 'update_task');
       }
@@ -971,7 +983,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Section', `${bd.sections.find((s) => s.id === t.sectionId)?.name ?? 'none'} → ${bd.sections.find((s) => s.id === sectionId)?.name ?? 'none'}`],
+            ['Section', [t.sectionId, sectionId].map((id) => bd.sections.find((s) => s.id === id)?.name ?? say('none')).join(' → ')],
             ['After', a.after],
             ['Before', a.before],
           ],
@@ -1003,7 +1015,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Now', a.state === 'reopen' ? 'open' : a.state],
+            ['Now', say(a.state === 'reopen' ? 'open' : a.state)],
           ],
         });
         await api.request('POST', `/boards/${b.id}/tasks/${t.id}/complete`, { body: { state: a.state === 'reopen' ? null : a.state } });
@@ -1034,7 +1046,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Assigned to', names.length ? names.join(', ') : 'nobody'],
+            ['Assigned to', names.length ? names.join(', ') : say('nobody')],
           ],
         });
         await api.request('PUT', `/boards/${b.id}/tasks/${t.id}/assignees`, { body: { userIds: a.user_ids } });
@@ -1063,7 +1075,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Description', a.markdown.length > 800 ? `${a.markdown.slice(0, 800)}… (${a.markdown.length} characters)` : a.markdown, 'text'],
+            ['Description', a.markdown.length > 800 ? `${a.markdown.slice(0, 800)}… (${say('{} characters', a.markdown.length)})` : a.markdown, 'text'],
           ],
         });
         await api.request('PUT', `/boards/${b.id}/tasks/${t.id}/description`, { body: { markdown: a.markdown, version: a.version } });
@@ -1136,7 +1148,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Labels', a.labels.length ? a.labels.join(', ') : 'none'],
+            ['Labels', a.labels.length ? a.labels.join(', ') : say('none')],
           ],
         });
         await api.request('PUT', `/boards/${b.id}/tasks/${t.id}/labels`, { body: { labelIds: ids } });
@@ -1194,7 +1206,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Reminder', a.at ?? `${a.before_minutes} min before the due time`],
+            ['Reminder', a.at ?? say('{} min before the due time', a.before_minutes)],
           ],
         });
         await api.request('POST', `/boards/${b.id}/tasks/${t.id}/reminders`, {
@@ -1244,7 +1256,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         await approver.confirm({
           action: 'Mark notifications as read',
           as: await as(),
-          details: [['Notifications', a.notification_id ? `one (id ${a.notification_id})` : 'all']],
+          details: [['Notifications', a.notification_id ? say('one (id {})', a.notification_id) : say('all')]],
         });
         if (a.notification_id) await api.request('POST', `/notifications/${a.notification_id}/read`);
         else await api.request('POST', '/notifications/read', { body: {} });
@@ -1266,7 +1278,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
     async (a: { board: string; task: string; target_board: string; target_section?: string }) => {
       try {
         const p = await transferPlan(a);
-        return ok([`${p.task.key} → ${p.target}`, ...p.effects].join('\n'));
+        return ok([`${p.task.key} → ${p.target}`, ...p.effects('en')].join('\n'));
       } catch (e) {
         return refusal(e, 'preview_task_transfer');
       }
@@ -1291,7 +1303,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           details: [
             ['Task', `${p.task.key}: ${p.task.title}`],
             ['To', p.target],
-            ['Effects', p.effects],
+            ['Effects', p.effects(ctx.language)],
           ],
         });
         const out = await api.request<{ key: string }>('POST', `/boards/${p.from.id}/tasks/${p.task.id}/transfer`, { body: p.body });
@@ -1320,9 +1332,9 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['E-mail', a.email],
-            ['Role', a.role],
-            ['Project', `${p.name} (${p.boards} board${p.boards === 1 ? '' : 's'})`],
-            ['Effect', 'the person gets access to every board of this project'],
+            ['Role', say(a.role)],
+            ['Project', projectLabel(p)],
+            ['Effect', say('the person gets access to every board of this project')],
           ],
         });
         await api.request('POST', `/boards/${b.id}/invites`, { body: { email: a.email.toLowerCase(), role: a.role } });
@@ -1350,7 +1362,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           action: 'Cancel an invitation',
           as: await as(),
           board: boardLabel(b),
-          details: [['Invitation', invite ? `${invite.email} (${invite.role})` : a.invite_id]],
+          details: [['Invitation', invite ? `${invite.email} (${say(invite.role)})` : a.invite_id]],
         });
         await api.request('DELETE', `/boards/${b.id}/invites/${a.invite_id}`);
         return ok(`Invitation cancelled${invite ? ` for ${invite.email}` : ''}.`);
@@ -1380,9 +1392,9 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Member', m ? person(m) : a.user_id],
-            ['Role', `${m?.role ?? '?'} → ${a.role}`],
-            ['Project', `${p.name} (${p.boards} board${p.boards === 1 ? '' : 's'})`],
-            ['Effect', 'the role applies to every board of this project'],
+            ['Role', `${m ? say(m.role) : '?'} → ${say(a.role)}`],
+            ['Project', projectLabel(p)],
+            ['Effect', say('the role applies to every board of this project')],
           ],
         });
         await api.request('PUT', `/boards/${b.id}/members/${a.user_id}`, { body: { role: a.role } });
@@ -1416,13 +1428,15 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Member', `${person(m)} (${m.role})`],
-            ['Project', `${p.name} (${p.boards} board${p.boards === 1 ? '' : 's'})`],
+            ['Member', `${person(m)} (${say(m.role)})`],
+            ['Project', projectLabel(p)],
             [
               'Effect',
-              isSelf
-                ? 'you leave this project: you lose access to every board, and your assignments, follows and reminders go'
-                : 'loses access to every board of the project, and their assignments, follows and reminders go',
+              say(
+                isSelf
+                  ? 'you leave this project: you lose access to every board, and your assignments, follows and reminders go'
+                  : 'loses access to every board of the project, and their assignments, follows and reminders go',
+              ),
             ],
           ],
         });

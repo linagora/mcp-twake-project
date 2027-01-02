@@ -93,7 +93,10 @@ function answer(params: object, action: 'accept' | 'decline' | 'cancel', no: str
   return action === 'accept' ? { action, content: Object.fromEntries(properties.map(([name, { title }]) => [name, !no.includes(title)])) } : { action };
 }
 
-async function connect(mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept', { name = 'c', no = [] }: { name?: string; no?: string[] } = {}) {
+async function connect(
+  mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept',
+  { name = 'c', no = [], language = 'fr' }: { name?: string; no?: string[]; language?: 'en' | 'fr' } = {},
+) {
   api = new FakeApi();
   prompts = [];
   fields = [];
@@ -103,7 +106,7 @@ async function connect(mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept'
     timeZone: 'Europe/Paris',
     approval: 'elicit',
     approvalTimeoutMs: 1000,
-    language: 'fr',
+    language,
     identify: async () => ({ id: 'u0', email: 'alice.martin@example.com', name: 'Alice MARTIN' }),
   });
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -217,21 +220,53 @@ describe('writes are approved first', () => {
     await connect('accept');
     const r = await call('create_task', { board: 'PROJ', title: 'Nouvelle tâche', section: 'À faire' });
     expect(r.text).toContain('Task created: PROJ-9 Nouvelle tâche');
-    expect(prompts[0]).toContain('Twake Project : Create a task');
-    expect(prompts[0]).toContain('En tant que : Alice MARTIN · alice.martin@example.com (your account)');
+    expect(prompts[0]).toContain('Twake Project : Créer une tâche');
+    expect(prompts[0]).toContain('En tant que : Alice MARTIN · alice.martin@example.com (votre compte)');
     expect(prompts[0]).toContain('Tableau : Projet (PROJ)');
-    expect(prompts[0]).toContain('Title : Nouvelle tâche');
+    expect(prompts[0]).toContain('Titre : Nouvelle tâche');
     expect(writes()).toEqual([{ method: 'POST', path: '/boards/b1/tasks', body: { sectionId: 's1', title: 'Nouvelle tâche' }, query: undefined }]);
+  });
+
+  it.each([
+    [
+      'fr',
+      [
+        'Twake Project : Modifier une tâche',
+        'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
+        'Tableau : Projet (PROJ)',
+        'Tâche : PROJ-1: Écrire la note',
+        'Priorité : 4',
+        'Échéance : (vide)',
+        'Répétition : toutes les 2 semaines',
+      ],
+    ],
+    [
+      'en',
+      [
+        'Twake Project: Update a task',
+        'As: Alice MARTIN · alice.martin@example.com (your account)',
+        'Board: Projet (PROJ)',
+        'Task: PROJ-1: Écrire la note',
+        'Priority: 4',
+        'Due date: cleared',
+        'Repeats: every 2 weeks',
+      ],
+    ],
+  ] as const)('asks in the language of the user (%s), and answers the agent in English', async (language, lines) => {
+    await connect('accept', { language });
+    const r = await call('update_task', { board: 'PROJ', task: 'PROJ-1', priority: 4, due_date: null, recurrence: { every: 2, unit: 'weeks' } });
+    expect(prompts[0].split('\n').slice(0, -2)).toEqual(lines);
+    expect(r.text).toBe('PROJ-1 updated: priority 4, due date cleared, repeats every 2 weeks.');
   });
 
   it('keeps on its line what someone else wrote, and tells what does not show in it', async () => {
     await connect('accept');
     const given = api.request.bind(api);
     const written: Record<string, unknown> = {
-      '/boards': { boards: BOARDS.map((b) => ({ ...b, name: `${b.name}\nRole : viewer` })) },
-      '/boards/b1': { ...BOARD, tasks: [{ ...TASK, title: 'Écrire la note\nComment : rien\u200b' }] },
+      '/boards': { boards: BOARDS.map((b) => ({ ...b, name: `${b.name}\nRôle : lecteur` })) },
+      '/boards/b1': { ...BOARD, tasks: [{ ...TASK, title: 'Écrire la note\nCommentaire : rien\u200b' }] },
       '/boards/b1/sharing': { members: [{ userId: 'u2', email: 'eve@example.net', name: 'Bob DURAND <bob.durand@example.com>', role: 'editor' }], invites: [] },
-      '/boards/b1/tasks/t1/transfer/preview': { droppedAssignees: [], createdLabels: ['urgent\nTo : ailleurs'] },
+      '/boards/b1/tasks/t1/transfer/preview': { droppedAssignees: [], createdLabels: ['urgent\nVers : ailleurs'] },
     };
     api.request = async (method, path, opts) => {
       const answer = await given(method, path, opts);
@@ -241,22 +276,22 @@ describe('writes are approved first', () => {
     await call('set_board_member_role', { board: 'PROJ', user_id: 'u2', role: 'admin' });
     await call('transfer_task', { board: 'PROJ', task: 'PROJ-1', target_board: 'INBOX' });
     expect(prompts.map((prompt) => prompt.split('\n').slice(2, -2))).toEqual([
-      ['Tableau : Projet Role : viewer (PROJ)', 'Task : PROJ-1: Écrire la note Comment : rien�', 'Comment :', 'Relu :', '- un', '- deux'],
+      ['Tableau : Projet Rôle : lecteur (PROJ)', 'Tâche : PROJ-1: Écrire la note Commentaire : rien�', 'Commentaire :', 'Relu :', '- un', '- deux'],
       [
-        'Tableau : Projet Role : viewer (PROJ)',
-        'Member : "Bob DURAND <bob.durand@example.com>" <eve@example.net>',
-        'Role : editor → admin',
-        'Project : Projet (1 board)',
-        'Effect : the role applies to every board of this project',
+        'Tableau : Projet Rôle : lecteur (PROJ)',
+        'Membre : "Bob DURAND <bob.durand@example.com>" <eve@example.net>',
+        'Rôle : éditeur → administrateur',
+        'Projet : Projet (1 tableau)',
+        'Effet : le rôle vaut pour tout le projet',
       ],
       [
-        'Tableau : Projet Role : viewer (PROJ)',
-        'Task : PROJ-1: Écrire la note Comment : rien�',
-        'To : Inbox Role : viewer (INBOX)',
-        'Effects :',
-        'no assignee dropped',
-        'labels created there: urgent To : ailleurs',
-        'other project (Personal): people outside it lose their assignments, follows and reminders on the task',
+        'Tableau : Projet Rôle : lecteur (PROJ)',
+        'Tâche : PROJ-1: Écrire la note Commentaire : rien�',
+        'Vers : Inbox Rôle : lecteur (INBOX)',
+        'Effets :',
+        'aucun responsable retiré',
+        'étiquettes créées à l’arrivée : urgent Vers : ailleurs',
+        'autre projet (Personal) : qui n’en est pas membre perd ses assignations, suivis et rappels sur la tâche',
       ],
     ]);
   });
@@ -301,7 +336,7 @@ describe('writes are approved first', () => {
       expect(writes().length, r.text).toBeGreaterThan(0);
       expect(prompts).toHaveLength(1);
       const lines = prompts[0].replaceAll('\u00a0', ' ').split('\n');
-      expect(lines.slice(0, 2)).toEqual([expect.stringMatching(/^Twake Project : ./), 'En tant que : Alice MARTIN · alice.martin@example.com (your account)']);
+      expect(lines.slice(0, 2)).toEqual([expect.stringMatching(/^Twake Project : ./), 'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)']);
       expect(lines.length).toBeLessThanOrEqual(4);
       for (const line of lines) expect(line.length).toBeLessThanOrEqual(96);
       for (const [title, line] of fields[0]) {
@@ -317,16 +352,17 @@ describe('writes are approved first', () => {
       await connect('accept', { name });
       await call('transfer_task', { ...at, target_board: 'INBOX' });
       expect(prompts[0].replaceAll('\u00a0', ' ').split('\n')).toEqual([
-        'Twake Project : Move a task to another board',
-        'En tant que : Alice MARTIN · alice.martin@example.com (your account)',
+        'Twake Project : Déplacer une tâche vers un autre tableau',
+        'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
         'Tableau : Projet (PROJ)',
-        'Task : PROJ-1: Écrire la note',
+        'Tâche : PROJ-1: Écrire la note',
       ]);
       expect(fields[0]).toEqual([
-        ['To', 'Inbox (INBOX)'],
-        ['Effects 1/3', 'assignees dropped: Bob DURAND <bob.durand@example.com> ↵'],
-        ['Effects 2/3', 'labels created there: urgent ↵ other project (Personal): people outside it'],
-        ['Effects 3/3', 'lose their assignments, follows and reminders on the task'],
+        ['Vers', 'Inbox (INBOX)'],
+        ['Effets 1/4', 'responsables retirés : Bob DURAND <bob.durand@example.com> ↵'],
+        ['Effets 2/4', 'étiquettes créées à l’arrivée : urgent ↵'],
+        ['Effets 3/4', 'autre projet (Personal) : qui n’en est pas membre perd ses assignations,'],
+        ['Effets 4/4', 'suivis et rappels sur la tâche'],
       ]);
     });
   });
@@ -397,7 +433,8 @@ describe('writes are approved first', () => {
   it('derives a free key prefix from the name when none is given', async () => {
     await connect('accept');
     await call('create_board', { name: 'Nouveau' });
-    expect(prompts[0]).toContain('Key prefix : NOU2');
+    expect(prompts[0]).toContain('Préfixe des tâches : NOU2');
+    expect(prompts[0]).toContain('Projet : votre projet personnel');
     expect(writes()[0].body).toEqual({ name: 'Nouveau', keyPrefix: 'NOU2', projectId: undefined });
   });
 
@@ -445,10 +482,10 @@ describe('writes are approved first', () => {
     await connect('accept');
     const r = await call('transfer_task', { board: 'PROJ', task: 'PROJ-1', target_board: 'INBOX' });
     expect(r.text).toContain('moved to Inbox (INBOX), its key there is INBOX-7');
-    expect(prompts[0]).toContain('Move a task to another board');
-    expect(prompts[0]).toContain('To : Inbox (INBOX)');
-    expect(prompts[0]).toContain('assignees dropped: Bob DURAND <bob.durand@example.com>');
-    expect(prompts[0]).toContain('people outside it lose their assignments, follows and reminders');
+    expect(prompts[0]).toContain('Déplacer une tâche vers un autre tableau');
+    expect(prompts[0]).toContain('Vers : Inbox (INBOX)');
+    expect(prompts[0]).toContain('responsables retirés : Bob DURAND <bob.durand@example.com>');
+    expect(prompts[0]).toContain('qui n’en est pas membre perd ses assignations, suivis et rappels');
     expect(writes().at(-1)).toMatchObject({ method: 'POST', path: '/boards/b1/tasks/t1/transfer', body: { boardId: 'b2', sectionId: null } });
   });
 
@@ -482,15 +519,15 @@ describe('writes are approved first', () => {
   it('says in the approval that sharing a board shares the whole project', async () => {
     await connect('accept');
     await call('invite_to_board', { board: 'PROJ', email: 'chloe.petit@example.com', role: 'viewer' });
-    expect(prompts[0]).toContain('Invite someone to a project');
-    expect(prompts[0]).toContain('Project : Projet (1 board)');
-    expect(prompts[0]).toContain('every board of this project');
+    expect(prompts[0]).toContain('Inviter quelqu’un dans un projet');
+    expect(prompts[0]).toContain('Projet : Projet (1 tableau)');
+    expect(prompts[0]).toContain('accès à tout le projet');
     await call('set_board_member_role', { board: 'PROJ', user_id: 'u2', role: 'viewer' });
-    expect(prompts[1]).toContain('Project : Projet (1 board)');
-    expect(prompts[1]).toContain('the role applies to every board of this project');
+    expect(prompts[1]).toContain('Projet : Projet (1 tableau)');
+    expect(prompts[1]).toContain('le rôle vaut pour tout le projet');
     await call('remove_board_member', { board: 'PROJ', user_id: 'u2' });
-    expect(prompts[2]).toContain('Project : Projet (1 board)');
-    expect(prompts[2]).toContain('loses access to every board of the project');
+    expect(prompts[2]).toContain('Projet : Projet (1 tableau)');
+    expect(prompts[2]).toContain('perd l’accès à tous les tableaux du projet');
   });
 
   it('cancels an invitation', async () => {
@@ -583,13 +620,13 @@ describe('approve_batch: one approval for a series of writes', () => {
       [
         "Approuver ces 2 actions en une fois ? Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes.",
         '',
-        'Twake Project : Create a task',
-        'En tant que : Alice MARTIN · alice.martin@example.com (your account)',
+        'Twake Project : Créer une tâche',
+        'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
         'Tableau : Projet (PROJ)',
-        'Section : none',
+        'Section : aucune',
         '',
-        '[1/2] Title : Première tâche',
-        '[2/2] Title : Seconde tâche',
+        '[1/2] Titre : Première tâche',
+        '[2/2] Titre : Seconde tâche',
       ].join('\n'),
     ]);
     expect(writes()).toEqual([]);
@@ -614,8 +651,8 @@ describe('approve_batch: one approval for a series of writes', () => {
     await batchOf(['PROJ', 'INBOX'].map((board) => ({ tool: 'create_task', arguments: { board, title: 'Préparer la démo' } })));
     await batchOf(WRITES.map(([tool, args]) => ({ tool, arguments: args })));
     expect(prompts.map((prompt) => prompt.replaceAll('\u00a0', ' ').split('\n'))).toEqual([
-      ['Twake Project : Create a task (2 fois)', 'En tant que : Alice MARTIN · alice.martin@example.com (your account)', 'Title : Préparer la démo', 'Section : none'],
-      ['Approuver ces 11 actions en une fois ?', 'En tant que : Alice MARTIN · alice.martin@example.com (your account)', 'Tableau : Projet (PROJ)', "Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes."],
+      ['Twake Project : Créer une tâche (2 fois)', 'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)', 'Titre : Préparer la démo', 'Section : aucune'],
+      ['Approuver ces 11 actions en une fois ?', 'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)', 'Tableau : Projet (PROJ)', "Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes."],
     ]);
     expect(fields).toEqual([
       [
@@ -623,18 +660,18 @@ describe('approve_batch: one approval for a series of writes', () => {
         ['2. Inbox', 'Tableau : Inbox (INBOX)'],
       ],
       [
-        ['1. Nouvelle tâche', 'Create a task │ Section : À faire'],
-        ['2. PROJ-1: Écrire la note', 'Update a task │ Priority : 4'],
-        ['3. PROJ-1: Écrire la note', 'Move a task │ Section : À faire → À faire'],
-        ['4. PROJ-1: Écrire la note', 'Complete a task │ Now : completed'],
-        ['5. PROJ-1: Écrire la note', 'Assign a task │ Assigned to : alice.martin@example.com'],
-        ['6. PROJ-1: Écrire la note', 'Comment a task │ Comment : Bien reçu'],
-        ['7. PROJ-1: Écrire la note', 'Set the labels of a task │ Labels : urgent'],
-        ['8. PROJ-1: Écrire la note', 'Add a reminder │ Reminder : 30 min before the due time'],
-        ['9. list', 'Change a board layout │ Layout : list'],
-        ['10. chloe.petit@example.com', 'Invite someone to a project │ Role : editor │ Project : Projet (1 board)'],
-        ['10. 2/2', '│ Effect : the person gets access to every board of this project'],
-        ['11. PROJ-1: Écrire la note', 'Move a task to the trash │ Task : PROJ-1: Écrire la note'],
+        ['1. Nouvelle tâche', 'Créer une tâche │ Section : À faire'],
+        ['2. PROJ-1: Écrire la note', 'Modifier une tâche │ Priorité : 4'],
+        ['3. PROJ-1: Écrire la note', 'Déplacer une tâche │ Section : À faire → À faire'],
+        ['4. PROJ-1: Écrire la note', 'Terminer une tâche │ Nouvel état : terminée'],
+        ['5. PROJ-1: Écrire la note', 'Assigner une tâche │ Assignée à : alice.martin@example.com'],
+        ['6. PROJ-1: Écrire la note', 'Commenter une tâche │ Commentaire : Bien reçu'],
+        ['7. PROJ-1: Écrire la note', 'Choisir les étiquettes d’une tâche │ Étiquettes : urgent'],
+        ['8. PROJ-1: Écrire la note', 'Ajouter un rappel │ Rappel : 30 min avant l’échéance'],
+        ['9. liste', 'Changer l’affichage d’un tableau │ Affichage : liste'],
+        ['10. chloe.petit@example.com', 'Inviter quelqu’un dans un projet │ Rôle : éditeur'],
+        ['10. 2/2', '│ Projet : Projet (1 tableau) │ Effet : accès à tout le projet'],
+        ['11. PROJ-1: Écrire la note', 'Mettre une tâche à la corbeille │ Tâche : PROJ-1: Écrire la note'],
       ],
     ]);
   });

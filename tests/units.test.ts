@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
 import { approvalMessage } from '../src/approval.js';
+import { counted, repeated, said } from '../src/words.js';
 import { boardDocument, taskLine } from '../src/format.js';
 import { ProjectClient, type Board } from '../src/project.js';
 import { CommandTokenProvider } from '../src/token-command.js';
@@ -84,19 +85,35 @@ describe('API errors', () => {
   });
 });
 
+describe('words', () => {
+  it('counts, in the singular for none in French', () => {
+    expect([0, 1, 2].map((n) => counted(n, 'task', 'en'))).toEqual(['0 tasks', '1 task', '2 tasks']);
+    expect([0, 1, 2].map((n) => counted(n, 'board', 'fr'))).toEqual(['0 tableau', '1 tableau', '2 tableaux']);
+  });
+
+  it('says how often a task repeats', () => {
+    expect([1, 2].map((n) => repeated(n, 'weeks', 'en'))).toEqual(['every week', 'every 2 weeks']);
+    expect([1, 2].map((n) => repeated(n, 'weeks', 'fr'))).toEqual(['chaque semaine', 'toutes les 2 semaines']);
+  });
+
+  it('puts a name as it is, even when it looks like a pattern', () => {
+    expect(said('labels created there: {}', 'en', "$& {} $'")).toBe("labels created there: $& {} $'");
+  });
+});
+
 describe('approval message', () => {
   it('names the action, the account, the board, the exact content and a reference', () => {
     const msg = approvalMessage(
-      { action: 'Create a task', as: 'Alice MARTIN · alice.martin@example.com (your account)', board: 'Projet (PROJ)', details: [['Title', 'Écrire la note'], ['Section', 'À faire']] },
+      { action: 'Create a task', as: 'Alice MARTIN · alice.martin@example.com (votre compte)', board: 'Projet (PROJ)', details: [['Title', 'Écrire la note'], ['Section', 'À faire']] },
       'fr',
       'ab12cd',
     );
     expect(msg).toBe(
       [
-        'Twake Project : Create a task',
-        'En tant que : Alice MARTIN · alice.martin@example.com (your account)',
+        'Twake Project : Créer une tâche',
+        'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
         'Tableau : Projet (PROJ)',
-        'Title : Écrire la note',
+        'Titre : Écrire la note',
         'Section : À faire',
         '',
         'Réf. ab12cd · Acceptez pour le faire maintenant, refusez pour annuler.',
@@ -105,9 +122,9 @@ describe('approval message', () => {
   });
 
   it('skips empty details and keeps a multi-line content on its own lines', () => {
-    const msg = approvalMessage({ action: 'Comment a task', as: 'me', details: [['Empty', undefined], ['Comment', 'line 1\nline 2', 'text']] }, 'en', 'ff00aa');
+    const msg = approvalMessage({ action: 'Comment a task', as: 'me', details: [['After', undefined], ['Comment', 'line 1\nline 2', 'text']] }, 'en', 'ff00aa');
     expect(msg).toContain('Twake Project: Comment a task');
-    expect(msg).not.toContain('Empty');
+    expect(msg).not.toContain('After');
     expect(msg).toContain('Comment:\nline 1\nline 2');
   });
 });

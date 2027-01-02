@@ -8,6 +8,7 @@ import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { asking, BATCH_REF, batchHook, cutsRequests, inFields, plainQuestion, saysYes, written } from './batch/index.js';
 import type { Action as Shown, Answer, Detail, Question } from './batch/index.js';
 import { seen, seenText } from './seen.js';
+import { said, type Words } from './words.js';
 
 export type ApprovalMode = 'elicit' | 'client';
 export type Language = 'en' | 'fr';
@@ -20,41 +21,35 @@ export class NotApproved extends Error {
   }
 }
 
-const T = {
-  en: { board: 'Board', as: 'As', ref: 'Ref.', footer: 'Accept to do it now, refuse to cancel.' },
-  fr: { board: 'Tableau', as: 'En tant que', ref: 'Réf.', footer: 'Acceptez pour le faire maintenant, refusez pour annuler.' },
-} as const;
-
 export interface Request {
-  action: string;
+  action: Words;
   as: string;
   board?: string;
   /**
    * A label, then its value, or several, one a line. Only what is marked as a text has lines: a title or a name may come
    * from anyone, who would add lines to the request.
    */
-  details: [label: string, value: string | string[] | undefined, kind?: 'text'][];
+  details: [label: Words, value: string | string[] | undefined, kind?: 'text'][];
 }
 
 /** What an action on a board may be about, as its request says it: in a list, it is named by it. */
-const ABOUT = ['Task', 'Title', 'Section', 'Label', 'E-mail', 'Invitation', 'Member'];
+const ABOUT: Words[] = ['Task', 'Title', 'Section', 'Label', 'E-mail', 'Invitation', 'Member'];
 
 /** The request in the user's words. */
 function asShown(req: Request, lang: Language): Shown {
-  const t = T[lang];
   const details: Detail[] = [];
-  for (const [label, given = '', kind] of [[t.as, req.as], [t.board, req.board], ...req.details] satisfies Request['details']) {
+  for (const [label, given = '', kind] of [['As', req.as], ['Board', req.board], ...req.details] satisfies Request['details']) {
     const value = [given].flat().map((one) => (kind === 'text' ? seenText(one, lang) : seen(one))).join('\n');
-    if (value) details.push([label, value]);
+    if (value) details.push([said(label, lang), value]);
   }
-  return { title: written(['Twake Project', req.action], lang), details, about: ABOUT };
+  return { title: written(['Twake Project', said(req.action, lang)], lang), details, about: ABOUT.map((label) => said(label, lang)) };
 }
 
 export function approvalMessage(req: Request, lang: Language, ref: string): string {
-  const t = T[lang];
   const { title, details } = asShown(req, lang);
+  const footer = `${said('Ref.', lang)} ${ref} · ${said('Accept to do it now, refuse to cancel.', lang)}`;
   // no space left at the end of a label whose value starts on the next line
-  return [title, ...details.map((detail) => written(detail, lang).replace(' \n', '\n')), '', `${t.ref} ${ref} · ${t.footer}`].join('\n');
+  return [title, ...details.map((detail) => written(detail, lang).replace(' \n', '\n')), '', footer].join('\n');
 }
 
 /** "Bob DURAND <bob@example.com>": a name that could pass for another address, or for several, is between quotes. */
