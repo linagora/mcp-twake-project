@@ -4,6 +4,23 @@ All notable changes to mcp-twake-project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2027-01-02
+
+### Added
+- In Claude Code, each action of a list given to `approve_batch` has its own yes or no: some can be refused, and the others approved.
+- Agents are told to use `approve_batch` from three writes on, in the instructions of the server, in every write tool, and after three writes approved one by one.
+
+### Changed
+- Claude Code shows four lines of an approval prompt and hides the rest, such as the end of a comment. It now gets all of it, each line in a field already at yes. The other clients get the same prompt as before.
+- `approve_batch` says once what every action shares, such as the board. An action too long to be read in a list no longer makes the whole list fail: it is left out, and asks on its own. A list that is full is cut, and the agent told to ask again for the rest.
+- A list with an action that cannot be done is refused before the user is asked, with all the reasons at once, in the words of the tools.
+- `approve_batch` answers the agent in English whatever `USER_LANGUAGE` is, as the other tools do.
+- A prompt writes a task as Twake Project does, `ATLAS-12 Write the brief`, without a colon after its key.
+
+### Fixed
+- `USER_LANGUAGE=fr` writes the whole approval prompt in French, with the words of Twake Project. Only the board, the account and the last line were: an action, its labels and its effects were in English.
+- The prompt says when `update_section` changes the category of a section, which it called a new name, and when `update_task` makes a task repeat after its completion.
+
 ## [0.3.1] - 2027-01-02
 
 ### Security
