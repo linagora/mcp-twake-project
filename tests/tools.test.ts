@@ -217,6 +217,43 @@ describe('writes are approved first', () => {
     expect(writes()).toEqual([{ method: 'POST', path: '/boards/b1/tasks', body: { sectionId: 's1', title: 'Nouvelle tâche' }, query: undefined }]);
   });
 
+  it('keeps on its line what someone else wrote, and tells what does not show in it', async () => {
+    await connect('accept');
+    const given = api.request.bind(api);
+    const written: Record<string, unknown> = {
+      '/boards': { boards: BOARDS.map((b) => ({ ...b, name: `${b.name}\nRole : viewer` })) },
+      '/boards/b1': { ...BOARD, tasks: [{ ...TASK, title: 'Écrire la note\nComment : rien\u200b' }] },
+      '/boards/b1/sharing': { members: [{ userId: 'u2', email: 'eve@example.net', name: 'Bob DURAND <bob.durand@example.com>', role: 'editor' }], invites: [] },
+      '/boards/b1/tasks/t1/transfer/preview': { droppedAssignees: [], createdLabels: ['urgent\nTo : ailleurs'] },
+    };
+    api.request = async (method, path, opts) => {
+      const answer = await given(method, path, opts);
+      return method === 'GET' || path.endsWith('/preview') ? ((written[path] ?? answer) as typeof answer) : answer;
+    };
+    await call('add_comment', { board: 'PROJ', task: 'PROJ-1', body: 'Relu :\r\n- un\n- deux' });
+    await call('set_board_member_role', { board: 'PROJ', user_id: 'u2', role: 'admin' });
+    await call('transfer_task', { board: 'PROJ', task: 'PROJ-1', target_board: 'INBOX' });
+    expect(prompts.map((prompt) => prompt.split('\n').slice(2, -2))).toEqual([
+      ['Tableau : Projet Role : viewer (PROJ)', 'Task : PROJ-1: Écrire la note Comment : rien�', 'Comment :', 'Relu :', '- un', '- deux'],
+      [
+        'Tableau : Projet Role : viewer (PROJ)',
+        'Member : "Bob DURAND <bob.durand@example.com>" <eve@example.net>',
+        'Role : editor → admin',
+        'Project : Projet (1 board)',
+        'Effect : the role applies to every board of this project',
+      ],
+      [
+        'Tableau : Projet Role : viewer (PROJ)',
+        'Task : PROJ-1: Écrire la note Comment : rien�',
+        'To : Inbox Role : viewer (INBOX)',
+        'Effects :',
+        'no assignee dropped',
+        'labels created there: urgent To : ailleurs',
+        'other project (Personal): people outside it lose their assignments, follows and reminders on the task',
+      ],
+    ]);
+  });
+
   it('creates a subtask with the parent id', async () => {
     await connect('accept');
     await call('create_task', { board: 'PROJ', title: 'Sous-tâche', parent: 'PROJ-1' });

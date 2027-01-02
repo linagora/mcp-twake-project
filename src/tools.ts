@@ -1,7 +1,7 @@
 /** The MCP tools: reads are free, every write is approved by the user first (src/approval.ts). */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { Approver, ApprovalUnavailable, NotApproved, type ApprovalMode, type Language } from './approval.js';
+import { Approver, ApprovalUnavailable, NotApproved, person, type ApprovalMode, type Language } from './approval.js';
 import type { Board, BoardSummary, ListedTask, Project, ProjectClient, Section, Task } from './project.js';
 import { boardDocument, boardLine, projectLine, sectionLine, taskLine, when } from './format.js';
 import type { Identity } from './identity.js';
@@ -155,7 +155,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
       `/boards/${from.id}/tasks/${t.id}/transfer/preview`,
       { body },
     );
-    const dropped = preview.droppedAssignees.map((p) => (p.name && p.email ? `${p.name} <${p.email}>` : p.name || p.email || '?'));
+    const dropped = preview.droppedAssignees.map(({ name, email }) => (email ? person({ name, email }) : name || '?'));
     const created = preview.createdLabels;
     const effects = [
       dropped.length ? `assignees dropped: ${dropped.join(', ')}` : 'no assignee dropped',
@@ -1063,7 +1063,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Description', a.markdown.length > 800 ? `${a.markdown.slice(0, 800)}… (${a.markdown.length} characters)` : a.markdown],
+            ['Description', a.markdown.length > 800 ? `${a.markdown.slice(0, 800)}… (${a.markdown.length} characters)` : a.markdown, 'text'],
           ],
         });
         await api.request('PUT', `/boards/${b.id}/tasks/${t.id}/description`, { body: { markdown: a.markdown, version: a.version } });
@@ -1087,7 +1087,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           board: boardLabel(b),
           details: [
             ['Task', `${t.key}: ${t.title}`],
-            ['Comment', a.body],
+            ['Comment', a.body, 'text'],
           ],
         });
         await api.request('POST', `/boards/${b.id}/tasks/${t.id}/comments`, { body: { body: a.body } });
@@ -1291,7 +1291,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           details: [
             ['Task', `${p.task.key}: ${p.task.title}`],
             ['To', p.target],
-            ['Effects', p.effects.join('\n')],
+            ['Effects', p.effects],
           ],
         });
         const out = await api.request<{ key: string }>('POST', `/boards/${p.from.id}/tasks/${p.task.id}/transfer`, { body: p.body });
@@ -1379,7 +1379,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Member', m ? `${m.name || m.email} <${m.email}>` : a.user_id],
+            ['Member', m ? person(m) : a.user_id],
             ['Role', `${m?.role ?? '?'} → ${a.role}`],
             ['Project', `${p.name} (${p.boards} board${p.boards === 1 ? '' : 's'})`],
             ['Effect', 'the role applies to every board of this project'],
@@ -1416,7 +1416,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Member', `${m.name || m.email} <${m.email}> (${m.role})`],
+            ['Member', `${person(m)} (${m.role})`],
             ['Project', `${p.name} (${p.boards} board${p.boards === 1 ? '' : 's'})`],
             [
               'Effect',

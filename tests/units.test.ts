@@ -105,7 +105,7 @@ describe('approval message', () => {
   });
 
   it('skips empty details and keeps a multi-line content on its own lines', () => {
-    const msg = approvalMessage({ action: 'Comment a task', as: 'me', details: [['Empty', undefined], ['Comment', 'line 1\nline 2']] }, 'en', 'ff00aa');
+    const msg = approvalMessage({ action: 'Comment a task', as: 'me', details: [['Empty', undefined], ['Comment', 'line 1\nline 2', 'text']] }, 'en', 'ff00aa');
     expect(msg).toContain('Twake Project: Comment a task');
     expect(msg).not.toContain('Empty');
     expect(msg).toContain('Comment:\nline 1\nline 2');
