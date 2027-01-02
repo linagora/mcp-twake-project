@@ -4,6 +4,12 @@ All notable changes to mcp-twake-project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
+### Security
+- The title of a task, and the name of a board, a section, a label or a member, stay on their line in an approval prompt, and a member's name that could pass for another address is between quotes. They come from other people, who could add lines to the prompt, such as a second `Role:`.
+- A prompt tells the characters that do not show or that turn the text around them, as `�`, and the long blanks that would push the rest of a text out of sight.
+
 ## [0.3.0] - 2026-11-20
 
 ### Added

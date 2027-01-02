@@ -6,7 +6,8 @@ mcp-twake-project gives an AI assistant access to the projects, boards and tasks
 
 | Version | Supported |
 |---|---|
-| 0.1.x | ✅ |
+| 0.3.x | ✅ |
+| older | ❌ |
 
 ## Reporting a vulnerability
 

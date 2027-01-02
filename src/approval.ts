@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { BATCH_REF, batchHook } from './batch/index.js';
+import { seen, seenText } from './seen.js';
 
 export type ApprovalMode = 'elicit' | 'client';
 export type Language = 'en' | 'fr';
@@ -27,21 +28,29 @@ export interface Request {
   action: string;
   as: string;
   board?: string;
-  details: [string, string | undefined][];
+  /**
+   * A label, then its value, or several, one a line. Only what is marked as a text has lines: a title or a name may come
+   * from anyone, who would add lines to the request.
+   */
+  details: [label: string, value: string | string[] | undefined, kind?: 'text'][];
 }
 
 export function approvalMessage(req: Request, lang: Language, ref: string): string {
   const t = T[lang];
   const sep = lang === 'fr' ? ' : ' : ': ';
-  const lines = [`Twake Project${sep}${req.action}`, `${t.as}${sep}${req.as}`];
-  if (req.board) lines.push(`${t.board}${sep}${req.board}`);
-  for (const [label, value] of req.details) {
-    if (value === undefined || value === '') continue;
-    lines.push(value.includes('\n') ? `${label}${sep.trimEnd()}\n${value}` : `${label}${sep}${value}`);
+  const lines = [`Twake Project${sep}${req.action}`];
+  const details: Request['details'] = [[t.as, req.as], [t.board, req.board], ...req.details];
+  for (const [label, given = '', kind] of details) {
+    const value = [given].flat().map((one) => (kind === 'text' ? seenText(one, lang) : seen(one))).join('\n');
+    if (value) lines.push(value.includes('\n') ? `${label}${sep.trimEnd()}\n${value}` : `${label}${sep}${value}`);
   }
   lines.push('', `${t.ref} ${ref} · ${t.footer}`);
   return lines.join('\n');
 }
+
+/** "Bob DURAND <bob@example.com>": a name that could pass for another address, or for several, is between quotes. */
+export const person = ({ name, email }: { name?: string | null; email: string }): string =>
+  name ? `${/[<>@,;:"]/.test(name) ? JSON.stringify(name) : name} <${email}>` : email;
 
 export class Approver {
   constructor(
