@@ -182,6 +182,8 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
   };
 
   const boardLabel = (b: BoardSummary) => `${b.name} (${b.keyPrefix})`;
+  /** A task in an approval, as Twake Project writes it. */
+  const taskLabel = (t: { key: string; title: string }) => `${t.key} ${t.title}`;
 
   // ---------------------------------------------------------------- reads
 
@@ -938,7 +940,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           action: 'Update a task',
           as: await as(),
           board: boardLabel(b),
-          details: [['Task', `${t.key}: ${t.title}`], ...changes.map(([label, value]): [Words, string] => [label, value(ctx.language)])],
+          details: [['Task', taskLabel(t)], ...changes.map(([label, value]): [Words, string] => [label, value(ctx.language)])],
         });
         await api.request('PATCH', `/boards/${b.id}/tasks/${t.id}`, { body });
         return ok(`${t.key} updated: ${changes.map(([label, value]) => `${label.toLowerCase()} ${value('en')}`).join(', ')}.`);
@@ -982,7 +984,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Section', [t.sectionId, sectionId].map((id) => bd.sections.find((s) => s.id === id)?.name ?? say('none')).join(' → ')],
             ['After', a.after],
             ['Before', a.before],
@@ -1014,7 +1016,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Now', say(a.state === 'reopen' ? 'open' : a.state)],
           ],
         });
@@ -1045,7 +1047,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Assigned to', names.length ? names.join(', ') : say('nobody')],
           ],
         });
@@ -1074,7 +1076,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Description', a.markdown.length > 800 ? `${a.markdown.slice(0, 800)}… (${say('{} characters', a.markdown.length)})` : a.markdown, 'text'],
           ],
         });
@@ -1098,7 +1100,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Comment', a.body, 'text'],
           ],
         });
@@ -1147,7 +1149,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Labels', a.labels.length ? a.labels.join(', ') : say('none')],
           ],
         });
@@ -1171,7 +1173,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         try {
           const b = await board(a.board);
           const t = name === 'restore_task' ? await hiddenTask(b, a.task) : (await task(b, a.task)).task;
-          await approver.confirm({ action, as: await as(), board: boardLabel(b), details: [['Task', `${t.key}: ${t.title}`]] });
+          await approver.confirm({ action, as: await as(), board: boardLabel(b), details: [['Task', taskLabel(t)]] });
           const url = `/boards/${b.id}/tasks/${t.id}${path ? `/${path}` : ''}`;
           await api.request(path ? 'POST' : 'DELETE', url);
           return ok(`${t.key} ${name === 'archive_task' ? 'archived' : name === 'restore_task' ? 'restored' : 'moved to the trash'}.`);
@@ -1205,7 +1207,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Reminder', a.at ?? say('{} min before the due time', a.before_minutes)],
           ],
         });
@@ -1236,7 +1238,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(b),
           details: [
-            ['Task', `${t.key}: ${t.title}`],
+            ['Task', taskLabel(t)],
             ['Reminder', a.reminder_id],
           ],
         });
@@ -1301,7 +1303,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
           as: await as(),
           board: boardLabel(p.from),
           details: [
-            ['Task', `${p.task.key}: ${p.task.title}`],
+            ['Task', taskLabel(p.task)],
             ['To', p.target],
             ['Effects', p.effects(ctx.language)],
           ],

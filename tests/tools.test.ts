@@ -234,7 +234,7 @@ describe('writes are approved first', () => {
         'Twake Project : Modifier une tâche',
         'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
         'Tableau : Projet (PROJ)',
-        'Tâche : PROJ-1: Écrire la note',
+        'Tâche : PROJ-1 Écrire la note',
         'Priorité : 4',
         'Échéance : (vide)',
         'Répétition : toutes les 2 semaines après l’achèvement',
@@ -246,7 +246,7 @@ describe('writes are approved first', () => {
         'Twake Project: Update a task',
         'As: Alice MARTIN · alice.martin@example.com (your account)',
         'Board: Projet (PROJ)',
-        'Task: PROJ-1: Écrire la note',
+        'Task: PROJ-1 Écrire la note',
         'Priority: 4',
         'Due date: cleared',
         'Repeats: every 2 weeks after completion',
@@ -276,7 +276,7 @@ describe('writes are approved first', () => {
     await call('set_board_member_role', { board: 'PROJ', user_id: 'u2', role: 'admin' });
     await call('transfer_task', { board: 'PROJ', task: 'PROJ-1', target_board: 'INBOX' });
     expect(prompts.map((prompt) => prompt.split('\n').slice(2, -2))).toEqual([
-      ['Tableau : Projet Rôle : lecteur (PROJ)', 'Tâche : PROJ-1: Écrire la note Commentaire : rien�', 'Commentaire :', 'Relu :', '- un', '- deux'],
+      ['Tableau : Projet Rôle : lecteur (PROJ)', 'Tâche : PROJ-1 Écrire la note Commentaire : rien�', 'Commentaire :', 'Relu :', '- un', '- deux'],
       [
         'Tableau : Projet Rôle : lecteur (PROJ)',
         'Membre : "Bob DURAND <bob.durand@example.com>" <eve@example.net>',
@@ -286,7 +286,7 @@ describe('writes are approved first', () => {
       ],
       [
         'Tableau : Projet Rôle : lecteur (PROJ)',
-        'Tâche : PROJ-1: Écrire la note Commentaire : rien�',
+        'Tâche : PROJ-1 Écrire la note Commentaire : rien�',
         'Vers : Inbox Rôle : lecteur (INBOX)',
         'Effets :',
         'aucun responsable retiré',
@@ -355,7 +355,7 @@ describe('writes are approved first', () => {
         'Twake Project : Déplacer une tâche vers un autre tableau',
         'En tant que : Alice MARTIN · alice.martin@example.com (votre compte)',
         'Tableau : Projet (PROJ)',
-        'Tâche : PROJ-1: Écrire la note',
+        'Tâche : PROJ-1 Écrire la note',
       ]);
       expect(fields[0]).toEqual([
         ['Vers', 'Inbox (INBOX)'],
@@ -671,17 +671,17 @@ describe('approve_batch: one approval for a series of writes', () => {
       ],
       [
         ['1. Nouvelle tâche', 'Créer une tâche │ Section : À faire'],
-        ['2. PROJ-1: Écrire la note', 'Modifier une tâche │ Priorité : 4'],
-        ['3. PROJ-1: Écrire la note', 'Déplacer une tâche │ Section : À faire → À faire'],
-        ['4. PROJ-1: Écrire la note', 'Terminer une tâche │ Nouvel état : terminée'],
-        ['5. PROJ-1: Écrire la note', 'Assigner une tâche │ Assignée à : alice.martin@example.com'],
-        ['6. PROJ-1: Écrire la note', 'Commenter une tâche │ Commentaire : Bien reçu'],
-        ['7. PROJ-1: Écrire la note', 'Choisir les étiquettes d’une tâche │ Étiquettes : urgent'],
-        ['8. PROJ-1: Écrire la note', 'Ajouter un rappel │ Rappel : 30 min avant l’échéance'],
+        ['2. PROJ-1 Écrire la note', 'Modifier une tâche │ Priorité : 4'],
+        ['3. PROJ-1 Écrire la note', 'Déplacer une tâche │ Section : À faire → À faire'],
+        ['4. PROJ-1 Écrire la note', 'Terminer une tâche │ Nouvel état : terminée'],
+        ['5. PROJ-1 Écrire la note', 'Assigner une tâche │ Assignée à : alice.martin@example.com'],
+        ['6. PROJ-1 Écrire la note', 'Commenter une tâche │ Commentaire : Bien reçu'],
+        ['7. PROJ-1 Écrire la note', 'Choisir les étiquettes d’une tâche │ Étiquettes : urgent'],
+        ['8. PROJ-1 Écrire la note', 'Ajouter un rappel │ Rappel : 30 min avant l’échéance'],
         ['9. liste', 'Changer l’affichage d’un tableau │ Affichage : liste'],
         ['10. chloe.petit@example.com', 'Inviter quelqu’un dans un projet │ Rôle : éditeur'],
         ['10. 2/2', '│ Projet : Projet (1 tableau) │ Effet : accès à tout le projet'],
-        ['11. PROJ-1: Écrire la note', 'Mettre une tâche à la corbeille │ Tâche : PROJ-1: Écrire la note'],
+        ['11. PROJ-1 Écrire la note', 'Mettre une tâche à la corbeille │ Tâche : PROJ-1 Écrire la note'],
       ],
     ]);
   });
