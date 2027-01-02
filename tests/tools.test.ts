@@ -438,6 +438,16 @@ describe('writes are approved first', () => {
     expect(writes()[0].body).toEqual({ name: 'Nouveau', keyPrefix: 'NOU2', projectId: undefined });
   });
 
+  it('tells a change of category from a new name', async () => {
+    await connect('accept');
+    await call('update_section', { board: 'PROJ', section: 'À faire', category: 'started' });
+    expect(prompts[0]).toContain('Changer la catégorie d’une section');
+    expect(prompts[0]).toContain('Section : À faire\nCatégorie : en cours');
+    await call('update_section', { board: 'PROJ', section: 'À faire', name: 'Prévu', category: 'started' });
+    expect(prompts[1]).toContain('Renommer une section');
+    expect(prompts[1]).toContain('Section : À faire → Prévu\nCatégorie : en cours');
+  });
+
   it('sets your own layout of a board', async () => {
     await connect('accept');
     await call('update_board', { board: 'PROJ', layout: 'list' });

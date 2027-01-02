@@ -777,7 +777,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         const b = await board(a.board);
         const { section } = await sectionOf(b, a.section);
         await approver.confirm({
-          action: 'Rename a section',
+          action: a.name ? 'Rename a section' : 'Change the category of a section',
           as: await as(),
           board: boardLabel(b),
           details: [

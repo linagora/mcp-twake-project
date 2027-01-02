@@ -13,6 +13,7 @@ const FRENCH = {
   'Move a board': 'Déplacer un tableau',
   'Create a section': 'Créer une section',
   'Rename a section': 'Renommer une section',
+  'Change the category of a section': 'Changer la catégorie d’une section',
   'Delete a section': 'Supprimer une section',
   'Create a task': 'Créer une tâche',
   'Create a subtask': 'Créer une sous-tâche',
