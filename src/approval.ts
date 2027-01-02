@@ -5,7 +5,8 @@
  */
 import { randomBytes } from 'node:crypto';
 import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { BATCH_REF, batchHook } from './batch/index.js';
+import { asking, BATCH_REF, batchHook, cutsRequests, inFields, plainQuestion, saysYes, written } from './batch/index.js';
+import type { Action as Shown, Answer, Detail, Question } from './batch/index.js';
 import { seen, seenText } from './seen.js';
 
 export type ApprovalMode = 'elicit' | 'client';
@@ -35,17 +36,25 @@ export interface Request {
   details: [label: string, value: string | string[] | undefined, kind?: 'text'][];
 }
 
+/** What an action on a board may be about, as its request says it: in a list, it is named by it. */
+const ABOUT = ['Task', 'Title', 'Section', 'Label', 'E-mail', 'Invitation', 'Member'];
+
+/** The request in the user's words. */
+function asShown(req: Request, lang: Language): Shown {
+  const t = T[lang];
+  const details: Detail[] = [];
+  for (const [label, given = '', kind] of [[t.as, req.as], [t.board, req.board], ...req.details] satisfies Request['details']) {
+    const value = [given].flat().map((one) => (kind === 'text' ? seenText(one, lang) : seen(one))).join('\n');
+    if (value) details.push([label, value]);
+  }
+  return { title: written(['Twake Project', req.action], lang), details, about: ABOUT };
+}
+
 export function approvalMessage(req: Request, lang: Language, ref: string): string {
   const t = T[lang];
-  const sep = lang === 'fr' ? ' : ' : ': ';
-  const lines = [`Twake Project${sep}${req.action}`];
-  const details: Request['details'] = [[t.as, req.as], [t.board, req.board], ...req.details];
-  for (const [label, given = '', kind] of details) {
-    const value = [given].flat().map((one) => (kind === 'text' ? seenText(one, lang) : seen(one))).join('\n');
-    if (value) lines.push(value.includes('\n') ? `${label}${sep.trimEnd()}\n${value}` : `${label}${sep}${value}`);
-  }
-  lines.push('', `${t.ref} ${ref} · ${t.footer}`);
-  return lines.join('\n');
+  const { title, details } = asShown(req, lang);
+  // no space left at the end of a label whose value starts on the next line
+  return [title, ...details.map((detail) => written(detail, lang).replace(' \n', '\n')), '', `${t.ref} ${ref} · ${t.footer}`].join('\n');
 }
 
 /** "Bob DURAND <bob@example.com>": a name that could pass for another address, or for several, is between quotes. */
@@ -62,8 +71,9 @@ export class Approver {
 
   /** Resolves when the user accepted; throws NotApproved or ApprovalUnavailable otherwise. */
   async confirm(req: Request): Promise<void> {
+    const shown = asShown(req, this.lang);
     // a call approved in a batch whose text did not change goes through; approve_batch describing it stops here
-    if (batchHook(() => approvalMessage(req, this.lang, BATCH_REF)) === 'approved') return;
+    if (batchHook(() => ({ ...shown, text: approvalMessage(req, this.lang, BATCH_REF) })) === 'approved') return;
     if (this.mode === 'client') return;
     if (!this.server.getClientCapabilities()?.elicitation) {
       throw new ApprovalUnavailable(
@@ -71,27 +81,21 @@ export class Approver {
           'Use a client that supports elicitation, or set TWAKE_PROJECT_APPROVAL=client only if the client itself confirms every write tool with the user.',
       );
     }
-    const ref = randomBytes(3).toString('hex');
-    let result: { action: string };
-    try {
-      result = await this.server.elicitInput(
-        { mode: 'form', message: approvalMessage(req, this.lang, ref), requestedSchema: { type: 'object', properties: {} } },
-        { timeout: this.timeoutMs },
-      );
-    } catch {
-      throw new NotApproved('cancel');
-    }
-    if (result.action !== 'accept') throw new NotApproved(result.action === 'decline' ? 'decline' : 'cancel');
+    const question = cutsRequests(this.server.getClientVersion())
+      ? inFields(shown, this.lang)
+      : plainQuestion(approvalMessage(req, this.lang, randomBytes(3).toString('hex')));
+    asking();
+    const answer = await this.ask(question);
+    if (!saysYes(answer, question)) throw new NotApproved(answer.action === 'cancel' ? 'cancel' : 'decline');
   }
 
-  /** The batch question (approve_batch): accepted or not, with the same request and timeout as confirm. */
-  async confirmText(message: string): Promise<boolean> {
-    if (this.mode === 'client' || !this.server.getClientCapabilities()?.elicitation) return false;
+  /** Puts a question to the user, one action or a batch: a request that fails, or that nobody answers, is a cancel. */
+  async ask(question: Question): Promise<Answer> {
     try {
-      const res = await this.server.elicitInput({ mode: 'form', message, requestedSchema: { type: 'object', properties: {} } }, { timeout: this.timeoutMs });
-      return res.action === 'accept';
+      const { action, content } = await this.server.elicitInput({ mode: 'form', ...question }, { timeout: this.timeoutMs });
+      return { action, content };
     } catch {
-      return false;
+      return { action: 'cancel' };
     }
   }
 }

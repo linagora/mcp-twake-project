@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { registerTools } from '../src/tools.js';
+import { registerTools, WRITE_TOOLS } from '../src/tools.js';
 import type { ProjectClient } from '../src/project.js';
 
 const BOARDS = [
@@ -81,10 +81,22 @@ let api: FakeApi;
 let client: Client;
 let elicit: (message: string) => 'accept' | 'decline' | 'cancel';
 let prompts: string[];
+/** The fields of each prompt: a title, and a line. */
+let fields: [title: string, line?: string][][];
 
-async function connect(mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept') {
+/** The user's answer to a prompt, every field left at yes but those of `no`, by their title. */
+function answer(params: object, action: 'accept' | 'decline' | 'cancel', no: string[] = []) {
+  const { message, requestedSchema } = params as { message: string; requestedSchema: { properties: Record<string, { title: string; description?: string }> } };
+  const properties = Object.entries(requestedSchema.properties);
+  prompts.push(message);
+  fields.push(properties.map(([, { title, description }]) => [title, description?.replaceAll('\u00a0', ' ')]));
+  return action === 'accept' ? { action, content: Object.fromEntries(properties.map(([name, { title }]) => [name, !no.includes(title)])) } : { action };
+}
+
+async function connect(mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept', { name = 'c', no = [] }: { name?: string; no?: string[] } = {}) {
   api = new FakeApi();
   prompts = [];
+  fields = [];
   const server = new McpServer({ name: 'test', version: '1' });
   registerTools(server, api as unknown as ProjectClient, {
     appUrl: 'https://projects.example.com',
@@ -96,13 +108,8 @@ async function connect(mode: 'accept' | 'decline' | 'cancel' | 'none' = 'accept'
   });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await server.connect(st);
-  client = new Client({ name: 'c', version: '1' }, { capabilities: mode === 'none' ? {} : { elicitation: { form: {} } } });
-  if (mode !== 'none') {
-    client.setRequestHandler(ElicitRequestSchema, async (r) => {
-      prompts.push(r.params.message);
-      return { action: mode === 'accept' ? 'accept' : mode };
-    });
-  }
+  client = new Client({ name, version: '1' }, { capabilities: mode === 'none' ? {} : { elicitation: { form: {} } } });
+  if (mode !== 'none') client.setRequestHandler(ElicitRequestSchema, async (r) => answer(r.params, mode, no));
   await client.connect(ct);
 }
 
@@ -252,6 +259,76 @@ describe('writes are approved first', () => {
         'other project (Personal): people outside it lose their assignments, follows and reminders on the task',
       ],
     ]);
+  });
+
+  describe('in Claude Code, which shows four lines of a request and one of each field', () => {
+    const name = 'claude-code';
+    const at = { board: 'PROJ', task: 'PROJ-1' };
+    const ASKED: [string, Record<string, unknown>][] = [
+      ['create_board', { name: 'Atlas', key_prefix: 'ATL', project: 'Projet' }],
+      ['update_board', { board: 'PROJ', name: 'Projet Atlas', layout: 'list' }],
+      ['move_board', { board: 'INBOX', project: 'Projet' }],
+      ['create_section', { board: 'PROJ', name: 'En cours', category: 'started' }],
+      ['update_section', { board: 'PROJ', section: 'À faire', name: 'Prévu' }],
+      ['delete_section', { board: 'PROJ', section: 'À faire' }],
+      ['create_task', { board: 'PROJ', title: 'Préparer la démonstration pour la réunion du comité de pilotage de novembre, avec les chiffres', section: 'À faire' }],
+      ['update_task', { ...at, title: 'Relire la note', priority: 4 }],
+      ['move_task', { ...at, section: 'À faire' }],
+      ['complete_task', { ...at, state: 'completed' }],
+      ['assign_task', { ...at, user_ids: ['u1'] }],
+      ['set_task_description', { ...at, markdown: '# Note\n\n- un\n- deux', version: 4 }],
+      ['add_comment', { ...at, body: 'Relu, à deux réserves près.' }],
+      ['create_label', { board: 'PROJ', name: 'client' }],
+      ['set_task_labels', { ...at, labels: ['urgent'] }],
+      ['add_reminder', { ...at, before_minutes: 30 }],
+      ['remove_reminder', { ...at, reminder_id: 'r1' }],
+      ['mark_notifications_read', {}],
+      ['transfer_task', { ...at, target_board: 'INBOX' }],
+      ['invite_to_board', { board: 'PROJ', email: 'chloe.petit@example.com', role: 'editor' }],
+      ['cancel_board_invite', { board: 'PROJ', invite_id: 'i1' }],
+      ['set_board_member_role', { board: 'PROJ', user_id: 'u2', role: 'admin' }],
+      ['remove_board_member', { board: 'PROJ', user_id: 'u2' }],
+      ['archive_task', at],
+      ['restore_task', at],
+      ['trash_task', at],
+    ];
+
+    it('covers every tool that asks', () => expect(ASKED.map(([tool]) => tool).sort()).toEqual([...WRITE_TOOLS].sort()));
+
+    it.each(ASKED)('%s is asked on lines shown whole, and acts only if none is turned to no', async (tool, args) => {
+      await connect('accept', { name });
+      const r = await call(tool, args);
+      expect(writes().length, r.text).toBeGreaterThan(0);
+      expect(prompts).toHaveLength(1);
+      const lines = prompts[0].replaceAll('\u00a0', ' ').split('\n');
+      expect(lines.slice(0, 2)).toEqual([expect.stringMatching(/^Twake Project : ./), 'En tant que : Alice MARTIN · alice.martin@example.com (your account)']);
+      expect(lines.length).toBeLessThanOrEqual(4);
+      for (const line of lines) expect(line.length).toBeLessThanOrEqual(96);
+      for (const [title, line] of fields[0]) {
+        expect(line!.length).toBeLessThanOrEqual(74);
+        await connect('accept', { name, no: [title] });
+        expect((await call(tool, args)).text).toMatch(/^Not done: you refused it/);
+        // the preview of a move to another board writes nothing: what is asked comes from it
+        expect(writes().filter(({ path }) => !path.endsWith('/transfer/preview'))).toEqual([]);
+      }
+    });
+
+    it('shows each effect of a move to another board', async () => {
+      await connect('accept', { name });
+      await call('transfer_task', { ...at, target_board: 'INBOX' });
+      expect(prompts[0].replaceAll('\u00a0', ' ').split('\n')).toEqual([
+        'Twake Project : Move a task to another board',
+        'En tant que : Alice MARTIN · alice.martin@example.com (your account)',
+        'Tableau : Projet (PROJ)',
+        'Task : PROJ-1: Écrire la note',
+      ]);
+      expect(fields[0]).toEqual([
+        ['To', 'Inbox (INBOX)'],
+        ['Effects 1/3', 'assignees dropped: Bob DURAND <bob.durand@example.com> ↵'],
+        ['Effects 2/3', 'labels created there: urgent ↵ other project (Personal): people outside it'],
+        ['Effects 3/3', 'lose their assignments, follows and reminders on the task'],
+      ]);
+    });
   });
 
   it('creates a subtask with the parent id', async () => {
@@ -463,8 +540,9 @@ describe('approve_batch: one approval for a series of writes', () => {
   const task1 = { board: 'PROJ', title: 'Première tâche' };
   const task2 = { board: 'PROJ', title: 'Seconde tâche' };
 
-  async function connectWith(answers: ('accept' | 'decline')[], approval: 'elicit' | 'client' = 'elicit') {
+  async function connectWith(answers: ('accept' | 'decline')[], approval: 'elicit' | 'client' = 'elicit', name = 'c') {
     prompts = [];
+    fields = [];
     api = new FakeApi();
     const server = new McpServer({ name: 'test', version: '1' });
     registerTools(server, api as unknown as ProjectClient, {
@@ -477,11 +555,8 @@ describe('approve_batch: one approval for a series of writes', () => {
     });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
-    client = new Client({ name: 'c', version: '1' }, { capabilities: { elicitation: { form: {} } } });
-    client.setRequestHandler(ElicitRequestSchema, async (r) => {
-      prompts.push(r.params.message);
-      return { action: answers.shift() ?? 'decline' };
-    });
+    client = new Client({ name, version: '1' }, { capabilities: { elicitation: { form: {} } } });
+    client.setRequestHandler(ElicitRequestSchema, async (r) => answer(r.params, answers.shift() ?? 'decline'));
     await client.connect(ct);
   }
   const batchOf = async (actions: { tool: string; arguments: Record<string, unknown> }[]) => {
@@ -504,10 +579,19 @@ describe('approve_batch: one approval for a series of writes', () => {
       { tool: 'create_task', arguments: task2 },
     ]);
     expect(b.batchId, b.text).toBeDefined();
-    expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain('2 actions');
-    expect(prompts[0]).toContain('[1/2] Twake Project : Create a task');
-    expect(prompts[0]).toContain('Seconde tâche');
+    expect(prompts).toEqual([
+      [
+        "Approuver ces 2 actions en une fois ? Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes.",
+        '',
+        'Twake Project : Create a task',
+        'En tant que : Alice MARTIN · alice.martin@example.com (your account)',
+        'Tableau : Projet (PROJ)',
+        'Section : none',
+        '',
+        '[1/2] Title : Première tâche',
+        '[2/2] Title : Seconde tâche',
+      ].join('\n'),
+    ]);
     expect(writes()).toEqual([]);
     expect((await call('create_task', { ...task1, batchId: b.batchId })).isError).toBe(false);
     expect((await call('create_task', { ...task2, batchId: b.batchId })).isError).toBe(false);
@@ -521,15 +605,45 @@ describe('approve_batch: one approval for a series of writes', () => {
     const r = await call('create_task', { ...task1, title: 'Autre chose', batchId: b.batchId });
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toContain('Autre chose');
-    expect(r.text).toContain('lot non utilisé');
+    expect(r.text).toContain('batch not used');
     expect(writes()).toHaveLength(1);
+  });
+
+  it('shows Claude Code each action under the task, or else the board, it is about', async () => {
+    await connectWith(['accept', 'accept'], 'elicit', 'claude-code');
+    await batchOf(['PROJ', 'INBOX'].map((board) => ({ tool: 'create_task', arguments: { board, title: 'Préparer la démo' } })));
+    await batchOf(WRITES.map(([tool, args]) => ({ tool, arguments: args })));
+    expect(prompts.map((prompt) => prompt.replaceAll('\u00a0', ' ').split('\n'))).toEqual([
+      ['Twake Project : Create a task (2 fois)', 'En tant que : Alice MARTIN · alice.martin@example.com (your account)', 'Title : Préparer la démo', 'Section : none'],
+      ['Approuver ces 11 actions en une fois ?', 'En tant que : Alice MARTIN · alice.martin@example.com (your account)', 'Tableau : Projet (PROJ)', "Chacune ne s'exécute que telle quelle, une fois, dans les 15 minutes."],
+    ]);
+    expect(fields).toEqual([
+      [
+        ['1. Projet', 'Tableau : Projet (PROJ)'],
+        ['2. Inbox', 'Tableau : Inbox (INBOX)'],
+      ],
+      [
+        ['1. Nouvelle tâche', 'Create a task │ Section : À faire'],
+        ['2. PROJ-1: Écrire la note', 'Update a task │ Priority : 4'],
+        ['3. PROJ-1: Écrire la note', 'Move a task │ Section : À faire → À faire'],
+        ['4. PROJ-1: Écrire la note', 'Complete a task │ Now : completed'],
+        ['5. PROJ-1: Écrire la note', 'Assign a task │ Assigned to : alice.martin@example.com'],
+        ['6. PROJ-1: Écrire la note', 'Comment a task │ Comment : Bien reçu'],
+        ['7. PROJ-1: Écrire la note', 'Set the labels of a task │ Labels : urgent'],
+        ['8. PROJ-1: Écrire la note', 'Add a reminder │ Reminder : 30 min before the due time'],
+        ['9. list', 'Change a board layout │ Layout : list'],
+        ['10. chloe.petit@example.com', 'Invite someone to a project │ Role : editor │ Project : Projet (1 board)'],
+        ['10. 2/2', '│ Effect : the person gets access to every board of this project'],
+        ['11. PROJ-1: Écrire la note', 'Move a task to the trash │ Task : PROJ-1: Écrire la note'],
+      ],
+    ]);
   });
 
   it('writes nothing while preparing the batch', async () => {
     await connectWith(['decline']);
     const b = await batchOf(WRITES.map(([tool, args]) => ({ tool, arguments: args })));
     expect(b.batchId, b.text).toBeUndefined();
-    expect(b.text).toContain('Lot non approuvé');
+    expect(b.text).toContain('Batch not approved');
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain(`${WRITES.length} actions`);
     expect(writes()).toEqual([]);
@@ -542,7 +656,7 @@ describe('approve_batch: one approval for a series of writes', () => {
       { tool: 'search_tasks', arguments: { query: 'note' } },
     ]);
     expect(b.isError).toBe(true);
-    expect(b.text).toContain('action 2.');
+    expect(b.text).toContain('action 2 (search_tasks) does not write');
     expect(prompts).toEqual([]);
   });
 
@@ -553,7 +667,7 @@ describe('approve_batch: one approval for a series of writes', () => {
     expect(writes()).toEqual([]);
     const r = await call(tool, { ...args, batchId: b.batchId });
     expect(r.isError, r.text).toBe(false);
-    expect(r.text).not.toContain('lot non utilisé');
+    expect(r.text).not.toContain('batch not used');
     expect(prompts).toHaveLength(1);
     expect(writes().length).toBeGreaterThan(0);
   });
