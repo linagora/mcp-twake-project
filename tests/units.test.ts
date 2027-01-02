@@ -92,8 +92,8 @@ describe('words', () => {
   });
 
   it('says how often a task repeats', () => {
-    expect([1, 2].map((n) => repeated(n, 'weeks', 'en'))).toEqual(['every week', 'every 2 weeks']);
-    expect([1, 2].map((n) => repeated(n, 'weeks', 'fr'))).toEqual(['chaque semaine', 'toutes les 2 semaines']);
+    expect([1, 2].map((n) => repeated(n, 'weeks', false, 'en'))).toEqual(['every week', 'every 2 weeks']);
+    expect([1, 2].map((n) => repeated(n, 'weeks', true, 'fr'))).toEqual(['chaque semaine après l’achèvement', 'toutes les 2 semaines après l’achèvement']);
   });
 
   it('puts a name as it is, even when it looks like a pattern', () => {

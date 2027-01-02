@@ -931,7 +931,7 @@ export function registerTools(server: McpServer, api: ProjectClient, ctx: ToolCo
         if (a.recurrence !== undefined) {
           body.recurrence = a.recurrence === null ? null : { every: a.recurrence.every, unit: a.recurrence.unit, fromCompletion: a.recurrence.from_completion ?? false };
           const r = a.recurrence;
-          changes.push(['Repeats', r ? (language) => repeated(r.every, r.unit, language) : show(null)]);
+          changes.push(['Repeats', r ? (language) => repeated(r.every, r.unit, r.from_completion ?? false, language) : show(null)]);
         }
         if (!changes.length) throw new Error('Nothing to change.');
         await approver.confirm({

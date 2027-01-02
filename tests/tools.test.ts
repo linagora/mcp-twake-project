@@ -237,7 +237,7 @@ describe('writes are approved first', () => {
         'Tâche : PROJ-1: Écrire la note',
         'Priorité : 4',
         'Échéance : (vide)',
-        'Répétition : toutes les 2 semaines',
+        'Répétition : toutes les 2 semaines après l’achèvement',
       ],
     ],
     [
@@ -249,14 +249,14 @@ describe('writes are approved first', () => {
         'Task: PROJ-1: Écrire la note',
         'Priority: 4',
         'Due date: cleared',
-        'Repeats: every 2 weeks',
+        'Repeats: every 2 weeks after completion',
       ],
     ],
   ] as const)('asks in the language of the user (%s), and answers the agent in English', async (language, lines) => {
     await connect('accept', { language });
-    const r = await call('update_task', { board: 'PROJ', task: 'PROJ-1', priority: 4, due_date: null, recurrence: { every: 2, unit: 'weeks' } });
+    const r = await call('update_task', { board: 'PROJ', task: 'PROJ-1', priority: 4, due_date: null, recurrence: { every: 2, unit: 'weeks', from_completion: true } });
     expect(prompts[0].split('\n').slice(0, -2)).toEqual(lines);
-    expect(r.text).toBe('PROJ-1 updated: priority 4, due date cleared, repeats every 2 weeks.');
+    expect(r.text).toBe('PROJ-1 updated: priority 4, due date cleared, repeats every 2 weeks after completion.');
   });
 
   it('keeps on its line what someone else wrote, and tells what does not show in it', async () => {

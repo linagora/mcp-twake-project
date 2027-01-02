@@ -102,6 +102,7 @@ const FRENCH = {
   'every {} weeks': 'toutes les {} semaines',
   'every {} months': 'tous les {} mois',
   'every {} years': 'tous les {} ans',
+  'after completion': 'après l’achèvement',
   board: 'tableau',
   list: 'liste',
   calendar: 'calendrier',
@@ -143,6 +144,6 @@ export const counted = (n: number, one: 'board' | 'task', language: Language): s
 
 const EACH = { days: 'every day', weeks: 'every week', months: 'every month', years: 'every year' } as const;
 
-/** "every week", "every 2 weeks". */
-export const repeated = (every: number, unit: keyof typeof EACH, language: Language): string =>
-  said(every === 1 ? EACH[unit] : `every {} ${unit}`, language, every);
+/** "every week", "every 2 weeks after completion". */
+export const repeated = (every: number, unit: keyof typeof EACH, afterCompletion: boolean, language: Language): string =>
+  [said(every === 1 ? EACH[unit] : `every {} ${unit}`, language, every), ...(afterCompletion ? [said('after completion', language)] : [])].join(' ');
