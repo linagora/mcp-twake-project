@@ -35,7 +35,7 @@ Open source MCP servers connect AI assistants to the whole workplace:
 - **Prepare**: "Add a task 'Send the quote' to the Atlas board, due Thursday, priority high, assigned to Bob".
 - **Follow**: read a task's description, its comments and its history before answering.
 - **Act for you, with your OK each time**: "Move these three tasks to Done", "comment on ATLAS-12 that the client answered", "create a board for the new project".
-- **One approval for a series of writes**: before several writes (several tasks, several comments or assignments), the assistant can ask you once for the exact list with `approve_batch`. Each listed call then runs without another question, once, within 15 minutes, in the session that approved it; anything else, or anything changed since, asks as usual (see [Approving a series of writes at once](#approving-a-series-of-writes-at-once)).
+- **One approval for a series of writes**: for three writes or more (several tasks, several comments or assignments), the assistant asks you once for the exact list with `approve_batch`. Each approved call then runs without another question, once, within 15 minutes, in the session that approved it; anything else, or anything changed since, asks as usual (see [Approving a series of writes at once](#approving-a-series-of-writes-at-once)).
 - **From the command line**: `npx mcp-twake-project call <tool>` and `npx mcp-twake-project tools` run every tool from a terminal or a script, with the server's configuration. A write you type in a terminal is approved without a question (`--i` asks first); a write started by an agent is refused, since agents write through their MCP tools, which ask you; without a terminal (cron), a write needs `--yes --as <name>`, for a name you allowed once in a terminal (see [From the command line](#from-the-command-line)).
 - **Sovereignty**: the server runs next to your assistant and talks directly to your Twake Project.
 
@@ -142,16 +142,18 @@ An access token expires: prefer `TWAKE_PROJECT_TOKEN_COMMAND` for daily use.
 With `TWAKE_PROJECT_APPROVAL=elicit` (the default), every write tool sends the client an [elicitation](https://modelcontextprotocol.io/specification/draft/client/elicitation) request before it acts, for instance:
 
 ```
-Twake Project : Create a section
-En tant que : Alice MARTIN · alice.martin@example.com (your account)
-Tableau : Projet (PROJ)
-Section : À faire
-Category : unstarted
+Twake Project: Create a section
+As: Alice MARTIN · alice.martin@example.com (your account)
+Board: Atlas (ATLAS)
+Section: To do
+Category: unstarted
 
-Réf. 3f9a1c · Acceptez pour le faire maintenant, refusez pour annuler.
+Ref. 3f9a1c · Accept to do it now, refuse to cancel.
 ```
 
 The server acts only on *accept*. On a refusal, a dismissal or a timeout (`TWAKE_PROJECT_APPROVAL_TIMEOUT_MS`, 10 minutes by default) it does nothing and tells the assistant not to retry. A client without elicitation support gets an error and nothing is done. Set `TWAKE_PROJECT_APPROVAL=client` only when your MCP client asks you to confirm every write tool itself. `USER_LANGUAGE=fr` writes the prompts in French.
+
+Claude Code shows four lines of a request and hides the rest. It gets the same request as a form: the first lines say what is done, and each line that follows is a field already at *yes*, so that you can read everything, in a window of 110 columns or more. Turn one to *no* to refuse the action; to accept it as it is, press ↑ twice from the first field, then Enter.
 
 ### Environment
 
@@ -242,7 +244,25 @@ npx mcp-twake-project call create_task --json @task.json
 
 ## Approving a series of writes at once
 
-Before a series of writes (several tasks, several comments or assignments), an agent can ask you once for the whole list with `approve_batch`: you see every action, numbered, in one approval. Each call that then carries the `batchId` and matches a listed action exactly runs without another question, once, within 15 minutes. A call that is not in the list, or whose target changed since you approved, asks as usual. A batch approves exactly what each action's approval text shows; it belongs to the session that approved it, and is forgotten when that session ends. With `TWAKE_PROJECT_APPROVAL=client`, there is no batch.
+For three writes or more (several tasks, several comments or assignments), an agent asks you once for the whole list with `approve_batch`: what they all share comes first, then what each one does. In Claude Code, each action has its own *yes* or *no*: you can refuse some of them and approve the others.
+
+```
+Approve these 3 actions at once?
+As: Alice MARTIN · alice.martin@example.com (your account)
+Board: Atlas (ATLAS)
+Each one runs only as listed, once, within 15 minutes.
+❯ 1. Book the room:            Yes
+                               Create a task │ Section: To do
+  2. Send the invitations:     No
+                               Create a task │ Section: To do
+  3. ATLAS-1 Write the brief:  Yes
+                               Complete a task │ Now: completed
+```
+
+- Each call that then carries the `batchId` and matches an approved action exactly runs without another question, once, within 15 minutes. A call that is not in the list, or whose own approval text changed since you approved, asks as usual.
+- An action too long to be read in a list (over 1,800 characters of its own) is left out, and asks on its own. A list holds 50 actions, or 12,000 characters: the agent asks again for the rest.
+- A list with an action that cannot be done (a wrong argument, a task that no longer exists) is refused before you are asked, and the agent told why. An action that needs an earlier one of the list, such as a comment on a task the list creates, goes in a second list.
+- A batch belongs to the session that approved it, and is forgotten when that session ends. With `TWAKE_PROJECT_APPROVAL=client`, there is no batch.
 
 ## Recommended safe configuration
 
